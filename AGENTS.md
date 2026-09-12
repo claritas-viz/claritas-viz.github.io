@@ -1,32 +1,58 @@
-# Agent Rules
+# Claritas website agent instructions
 
-Rules for AI agents (and humans) working in this repository.
+## Site and visualization-documentation invariants
 
-## Forbidden — destructive operations
+- Keep product claims, supported query languages, examples, screenshots, API links, install instructions, and demos aligned with the data-visualization server and published releases.
+- Preserve accessible semantic HTML, keyboard navigation, visible focus, text alternatives, responsive layouts, color-contrast requirements, and non-color encodings for data meaning.
+- Browser tests must cover real built/previewed output. Security relaxations such as `--no-sandbox` are permitted only in explicitly constrained CI environments and must never become production runtime defaults.
+- Keep Playwright/Puppeteer or other browser suites deterministic, bounded, and leak-free. Do not weaken assertions merely to accommodate a product regression.
+- GitHub Pages deployment must publish the exact reviewed and tested source. Pin Actions, minimize permissions, avoid persisted credentials, and keep deployment provenance explicit.
+- Do not expose secrets, sensitive datasets, unreviewed third-party scripts, unsafe HTML, or telemetry containing user content.
 
-Never run, script, or suggest any of the following here:
+## Instruction discovery
 
-- `rm` / `rm -rf` on tracked or untracked files (stage removals with `git rm` on a reviewed branch instead)
-- `git rebase` (interactive or otherwise)
-- `git reset` (any mode — `--soft`, `--mixed`, `--hard`)
-- `git push --force` / `--force-with-lease` / `--force-if-includes`
-- `git filter-repo`, `git filter-branch`, BFG, or any history-rewriting tool
-- `git clean`
-- `git checkout -- <path>` / `git restore` that discards uncommitted work
-- deleting branches or tags (local `-D` or remote)
-- amending commits that have been pushed
+Resolve `$PWD`, walk upward through every parent directory to the filesystem root, read every readable lowercase `agents.md` on that ancestor chain, and apply them root-to-leaf. Do not search siblings. Deduplicate resolved paths/inodes, avoid symlink cycles, and report unreadable files.
 
-## Required workflow
+## Synchronize with the remote
 
-- History is append-only. Fix mistakes with a new commit or `git revert` — never by rewriting.
-- Changes land on `main` via feature branches; keep commits small and reviewable.
-- **This repository is the source of truth.** The copy vendored into
-  `ORESoftware/k8s-cluster` (under `remote/deployments/`) is a *secondary* submodule
-  checkout — after merging here, bump the submodule pointer there. Do not edit the
-  vendored copy directly.
+Before editing, inspect `git status`, current branch, configured remotes, and the default branch. Run `git fetch --all --prune` and create the feature branch from the latest remote default branch. Fetch again before pushing and incorporate upstream changes with `git merge` or `git pull` on a clean working tree.
 
-## Build context
+- avoid git rebase in favor of git merge.
+- Never discard remote commits, force-push, rewrite shared history, bypass review, or bypass required CI.
 
-Path dependencies (`../../libs`, `../../submodules`) resolve only when this repo is
-checked out at its `remote/deployments/` path inside the `k8s-cluster` superproject.
-Full builds happen there; standalone CI is limited to hygiene and format checks by design.
+## Resolve Git conflicts semantically
+
+Resolve conflicts by understanding and combining both sides' intent. Do not mechanically choose `ours`, `theirs`, current, or incoming changes. Produce the conceptually correct result while preserving accurate product documentation, accessibility, browser-test coverage, CI-only sandbox exceptions, Pages provenance, security/privacy, tests, configuration, and public URLs. Regenerate built output from merged source rather than selecting one side's generated files. If intentions are incompatible, make the smallest explicit design decision and document it in the pull request.
+
+After resolving, reread every affected file from the top, run site checks/builds, browser tests in local and CI-equivalent modes, accessibility/link validation, and workflow validation, then search the entire worktree for conflict markers:
+
+```sh
+grep -RInE '^(<<<<<<<|=======|>>>>>>>)' --exclude-dir=.git .
+```
+
+If any marker or suspicious partial resolution remains, repeat semantic resolution from the top and rerun validation. A conflict is resolved only when the website is conceptually coherent and verified, not merely accepted by Git.
+## Encrypted environment (sops + age + just + nix)
+
+Secrets are committed as ciphertext only. Follow the fleet `env/enc` + `env/dec` contract:
+
+```
+env/enc/dev.env.enc     committed ciphertext (source of truth)
+env/enc/prod.env.enc    committed ciphertext (operator recipients)
+env/dec/*.env           gitignored plaintext, mode 0600, disposable
+.env                    managed symlink into env/dec/ only
+```
+
+```sh
+nix develop                 # or: direnv allow  (.envrc uses the flake)
+just env-keygen             # once per machine
+just env-decrypt            # env/enc -> env/dec
+just env-use dev            # .env -> env/dec/dev.env
+just env-run dev <cmd>      # no plaintext file
+just env-check              # fail-closed; CI runs this
+```
+
+Private age keys live only in `~/Library/Application Support/sops/age/keys.txt`
+(macOS) or `~/.config/sops/age/keys.txt` (Linux), mode 0600. `.just/env.just`
+and `.just/dotenv.py` are the shared ores-sops module — keep them byte-identical
+across the fleet; do not fork them in this repo. Never commit `.env`, `env/dec/`,
+or age private keys.
